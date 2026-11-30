@@ -1,0 +1,12 @@
+{
+  "name": "yazilim-ofisi",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Yazılım Ofisi: yapay zekâ ajanlarıyla sanal yazılım şirketi",
+  "scripts": {
+    "setup": "npm --prefix mcp-server install",
+    "mcp": "node mcp-server/src/index.js",
+    "test": "npm --prefix mcp-server test"
+  },
+  "engines": { "node": ">=20" }
+}

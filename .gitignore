@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+
+# Canlı durum dosyası (çalışma anında oluşur)
+data/office_state.json
+
+# Claude Code yerel ayarları (komutlar hariç)
+.claude/*
+!.claude/commands/
