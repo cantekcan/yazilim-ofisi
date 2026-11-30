@@ -20,7 +20,7 @@ await fs.writeFile(path.join(tmp, '.env'), 'GROQ_API_KEY=gizli\n');
 await fs.writeFile(path.join(tmp, 'node_modules', 'x.js'), '1');
 
 const { setAgentStatus, readState, listProjects } = await import('../src/state.js');
-const { resolveInside, reviewDiff, generateStories, generateTests } = await import('../src/tools.js');
+const { resolveInside, reviewDiff, generateStories, generateTests, generateDocs } = await import('../src/tools.js');
 
 const fakeGroq = (...replies) => ({ chat: async () => replies.shift() });
 
@@ -98,4 +98,13 @@ test('generateTests dosyayı okuyup çıktıyı döndürür', async () => {
   const groq = { chat: async (a) => { seen = a; return '# Senaryolar'; } };
   assert.equal(await generateTests(groq, 'ornek.js'), '# Senaryolar');
   assert.match(seen.user, /topla/);
+});
+
+test('generateDocs türü doğrular ve markdown döndürür', async () => {
+  let seen;
+  const groq = { chat: async (a) => { seen = a; return '# Proje'; } };
+  assert.equal(await generateDocs(groq, 'readme', 'Komut: npm test'), '# Proje');
+  assert.match(seen.system, /README/);
+  await assert.rejects(generateDocs(groq, 'blog', 'x'), /kind/);
+  await assert.rejects(generateDocs(groq, 'readme', ' '), /boş/);
 });

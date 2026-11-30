@@ -25,6 +25,7 @@ Bu klasörde "Yazılım Ofisi" adında sanal bir yazılım şirketi çalışır.
 | `groq_review(diff)` | `{"sonuc":"Uygun"\|"Düzeltilmeli","gerekceler":[...]}` |
 | `groq_tests(file_path)` | Test senaryoları + unit test taslağı |
 | `groq_stories(request)` | User story + kabul kriterleri (JSON) |
+| `groq_docs(kind,context)` | README / release note taslağı (`readme`\|`release_note`) |
 | `set_agent_status(agent,status,task[,project,branch])` | `data/office_state.json` güncelle (panel canlı izler) |
 | `get_office_state()` | Ofisin güncel durumu |
 | `list_projects()` | `projects/` altındaki projeler |
@@ -33,6 +34,24 @@ Ajan id'leri: `genel-yonetici`, `analist`, `mimar`, `backend`, `frontend`, `qa`,
 
 Bir işe başlarken `set_agent_status(..., "working", "<yapılan iş>")`, bitirince `done` ya da `idle` yaz.
 
-## İş akışı
+## Projeler ve görev panosu
 
-_(Aşama 3'te `/yeni-is` komutuyla birlikte buraya eklenecek.)_
+- Her proje `projects/<proje>/` altında, **kendi git deposudur** (`git init -b main`); ofis deposu `projects/*` içeriğini izlemez.
+- Story başına branch: `story/<id>-<kısa-ad>`. DevOps ve doküman işleri ayrı branch'te (`chore/devops`, `docs/readme`).
+- Görev panosu `data/tasks.json`'dur; **elle düzenlenmez**, `node scripts/tasks.mjs add|set|list` kullanılır. Durumlar: `todo`, `doing`, `review`, `done`.
+- Panel: `npm run panel` → http://127.0.0.1:3333
+
+## İş akışı (`/yeni-is <talep>`)
+
+Her adımda ilgili ajan `set_agent_status` ile `working`, bitince `done` yapılır (panel canlı izler). Ayrıntılı talimat: `.claude/commands/yeni-is.md`.
+
+1. **Analist** (Groq `groq_stories`) → story'ler `data/tasks.json`'a.
+2. **Mimar** (Claude) → teknoloji, klasör yapısı, DB planı (`PLAN.md`). **DUR: kullanıcı onayı beklenir.**
+3. **Geliştirici** (Claude) → `projects/<proje>/` altında, her story için ayrı branch.
+4. **QA** (Groq `groq_tests`) → testler üretilir, Claude çalıştırır; hepsi geçmeden ilerlenmez.
+5. **Reviewer** (Groq `groq_review`) → "Düzeltilmeli" ise geliştiriciye dönülür, **en fazla 3 tur**; sonra insana bildirilir.
+6. **DevOps** (Claude) → Dockerfile + GitHub Actions (build, test, SonarQube). Deploy yok.
+7. **Teknik Yazar** (Groq `groq_docs`) → README + release note (uydurma içerik kontrol edilir).
+8. **Genel Yönetici** → insana özet rapor; **merge/push için onay beklenir**.
+
+Diğer komutlar: `/durum` (güncel durum), `/review` (diff/branch review), `/rapor` (özet rapor).

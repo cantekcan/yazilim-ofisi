@@ -11,3 +11,7 @@ data/office_state.json
 # Claude Code yerel ayarları (komutlar hariç)
 .claude/*
 !.claude/commands/
+
+# Projeler kendi git depolarıdır; ofis deposu içeriklerini izlemez
+projects/*
+!projects/.gitkeep

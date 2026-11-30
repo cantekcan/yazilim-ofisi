@@ -7,7 +7,7 @@
     "setup": "npm --prefix mcp-server install && npm --prefix panel install",
     "mcp": "node mcp-server/src/index.js",
     "panel": "node panel/server.js",
-    "test": "npm --prefix mcp-server test && npm --prefix panel test"
+    "test": "npm --prefix mcp-server test && npm --prefix panel test && node --test scripts/tasks.test.mjs"
   },
   "engines": {
     "node": ">=20"

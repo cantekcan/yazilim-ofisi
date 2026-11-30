@@ -4,7 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { loadEnv } from './config.js';
 import { createGroq } from './groq.js';
-import { generateStories, generateTests, reviewDiff } from './tools.js';
+import { generateDocs, generateStories, generateTests, reviewDiff } from './tools.js';
 import { STATUSES, listProjects, readState, setAgentStatus } from './state.js';
 
 loadEnv();
@@ -52,6 +52,18 @@ server.registerTool(
     inputSchema: { request: z.string().min(1).describe('Müşteri talebi') },
   },
   wrap(({ request }) => generateStories(groq, request)),
+);
+
+server.registerTool(
+  'groq_docs',
+  {
+    description: 'Groq ile README veya release note taslağı yazar (Teknik Yazar). Bağlam küçük olmalı: story başlıkları, dosya listesi, komutlar.',
+    inputSchema: {
+      kind: z.enum(['readme', 'release_note']),
+      context: z.string().min(1).describe('Projeyi anlatan kısa, gerçek bilgiler'),
+    },
+  },
+  wrap(({ kind, context }) => generateDocs(groq, kind, context)),
 );
 
 server.registerTool(

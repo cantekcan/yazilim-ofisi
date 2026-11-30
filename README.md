@@ -20,6 +20,10 @@ claude mcp add yazilim-ofisi --scope project -- node mcp-server/src/index.js
 
 `.env` dosyası kök dizinden okunur; anahtar `.mcp.json`'a yazılmaz.
 
+## Slash komutları
+
+Claude Code'u bu klasörde açın: `/yeni-is <talep>` (tam iş akışı, mimari ve merge/push adımlarında onay bekler), `/durum`, `/review [proje] [branch|dosya]`, `/rapor [proje]`. Akış `CLAUDE.md` ve `.claude/commands/` içinde tanımlıdır. Görev panosu `scripts/tasks.mjs` ile güncellenir.
+
 ## 3B Panel
 
 ```bash
