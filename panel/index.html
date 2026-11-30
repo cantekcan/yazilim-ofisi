@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yazılım Ofisi</title>
+<style>
+  :root { --bg:#12151c; --panel:#1b2030; --line:#2c3347; --fg:#e6e9f0; --mut:#8b93a7; --acc:#ff9f1a; --ok:#3ecf8e; --bad:#ff5d5d; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:14px/1.4 system-ui, sans-serif; overflow:hidden; }
+  #stage { position:fixed; inset:0; }
+  #stage canvas { display:block; }
+  #labels { position:fixed; inset:0; pointer-events:none; overflow:hidden; }
+
+  .label { position:absolute; transform:translate(-50%,-100%); text-align:center; pointer-events:auto; cursor:pointer; width:170px; }
+  .label .title { display:inline-block; padding:3px 10px; border-radius:6px; background:#222a3d; border:1px solid var(--line); font-weight:600; font-size:13px; white-space:nowrap; }
+  .label .task { margin-top:3px; font-size:11px; color:var(--acc); min-height:14px; text-shadow:0 1px 2px #000; word-break:break-word; }
+  .label.working .title { background:var(--acc); color:#1a1200; border-color:var(--acc); animation:blink 1s ease-in-out infinite; }
+  .label.blocked .title { background:var(--bad); color:#fff; border-color:var(--bad); }
+  .label.done .title { border-color:var(--ok); color:var(--ok); }
+  .label.selected .title { outline:2px solid #fff; }
+  @keyframes blink { 0%,100% { opacity:1; box-shadow:0 0 14px var(--acc); } 50% { opacity:.35; box-shadow:none; } }
+  @media (prefers-reduced-motion: reduce) { .label.working .title { animation:none; } }
+
+  #board { position:fixed; top:0; left:0; right:0; display:grid; grid-template-columns:repeat(4,1fr); gap:8px; padding:8px; background:linear-gradient(#12151cf2,#12151cb0); z-index:5; }
+  .col { background:var(--panel); border:1px solid var(--line); border-radius:8px; max-height:150px; display:flex; flex-direction:column; min-width:0; }
+  .col h3 { margin:0; padding:6px 10px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); display:flex; justify-content:space-between; }
+  .col .cards { overflow:auto; padding:0 6px 6px; display:flex; flex-direction:column; gap:4px; }
+  .card { background:#232a3f; border-radius:6px; padding:5px 8px; font-size:12px; border-left:3px solid var(--mut); }
+  .col[data-k=doing] .card { border-color:var(--acc); } .col[data-k=review] .card { border-color:#6aa7ff; } .col[data-k=done] .card { border-color:var(--ok); }
+  .card small { color:var(--mut); display:block; }
+  .empty { color:var(--mut); font-size:12px; padding:2px 4px; }
+
+  #side { position:fixed; top:0; right:0; bottom:0; width:340px; max-width:100vw; background:var(--panel); border-left:1px solid var(--line); z-index:10; padding:16px; overflow:auto; transform:translateX(100%); transition:transform .2s; }
+  #side.open { transform:none; }
+  #side h2 { margin:0 0 2px; font-size:18px; }
+  #side .role { color:var(--mut); margin-bottom:12px; }
+  #side h4 { margin:16px 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); }
+  #side dl { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:0; }
+  #side dt { color:var(--mut); } #side dd { margin:0; word-break:break-word; }
+  #side ol { margin:0; padding-left:20px; } #side li { margin-bottom:6px; } #side li small { color:var(--mut); display:block; }
+  #close { position:absolute; top:10px; right:12px; background:none; border:0; color:var(--fg); font-size:22px; cursor:pointer; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; background:#2c3347; }
+  .pill.working { background:var(--acc); color:#1a1200; } .pill.blocked { background:var(--bad); } .pill.done { background:var(--ok); color:#06150d; }
+  #conn { position:fixed; left:10px; bottom:10px; z-index:6; font-size:12px; color:var(--mut); }
+  #conn::before { content:'●'; margin-right:5px; color:var(--bad); } #conn.on::before { color:var(--ok); }
+  @media (max-width:700px) { #board { grid-template-columns:repeat(2,1fr); } .col { max-height:90px; } }
+</style>
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="labels"></div>
+<div id="board"></div>
+<aside id="side" aria-label="Ajan ayrıntıları"></aside>
+<div id="conn">bağlanıyor…</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const STATUS_TR = { idle: 'Boşta', working: 'Çalışıyor', blocked: 'Engelli', done: 'Bitti' };
+const COLUMNS = [['todo', 'Yapılacak'], ['doing', 'Yapılıyor'], ['review', 'Review'], ['done', 'Bitti']];
+
+let agents = [], state = { agents: {} }, tasks = [], selected = null;
+
+// DOM'a yalnızca textContent ile yazılır: durum dosyalarındaki metinler güvenilmez kabul edilir.
+function h(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+const $ = (id) => document.getElementById(id);
+const agentState = (id) => state.agents?.[id] ?? { status: 'idle', task: '', project: '', branch: '', history: [] };
+
+/* ---------- 3B sahne ---------- */
+const stage = $('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x12151c);
+scene.fog = new THREE.Fog(0x12151c, 25, 50);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+camera.position.set(0, 7.5, 15.5);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.9, 0.5);
+controls.maxPolarAngle = Math.PI / 2.1;
+controls.minDistance = 6; controls.maxDistance = 30;
+controls.enableDamping = true;
+
+scene.add(new THREE.HemisphereLight(0xbfd0ff, 0x1a1d27, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(6, 14, 8);
+scene.add(sun);
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(26, 20), new THREE.MeshStandardMaterial({ color: 0x232838, roughness: 0.9 }));
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+scene.add(new THREE.GridHelper(26, 26, 0x2f3650, 0x2a3046));
+
+const deskMat = new THREE.MeshStandardMaterial({ color: 0x8a6a49, roughness: 0.7 });
+const legMat = new THREE.MeshStandardMaterial({ color: 0x3a3f52 });
+const bodyMat = new THREE.MeshStandardMaterial({ color: 0x5a7bd6 });
+const skinMat = new THREE.MeshStandardMaterial({ color: 0xf0c8a0 });
+const desks = new Map(); // id -> { group, screenMat, bodyMat }
+const pickables = [];
+
+function buildDesk(agent, i) {
+  const g = new THREE.Group();
+  g.position.set((i % 3 - 1) * 5.5, 0, (Math.floor(i / 3) - 1) * 5);
+  g.userData.id = agent.id;
+
+  const top = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 1.4), deskMat);
+  top.position.y = 0.9; g.add(top);
+  for (const [x, z] of [[-1.15, -0.55], [1.15, -0.55], [-1.15, 0.55], [1.15, 0.55]]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.1), legMat);
+    leg.position.set(x, 0.45, z); g.add(leg);
+  }
+  const screenMat = new THREE.MeshStandardMaterial({ color: 0x0b0e14, emissive: 0x000000, emissiveIntensity: 1 });
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.7, 0.06), screenMat);
+  screen.position.set(0, 1.5, -0.35); g.add(screen);
+  const stand = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.3, 0.12), legMat);
+  stand.position.set(0, 1.1, -0.35); g.add(stand);
+
+  // Ajan: gövde + kafa, masanın arkasında oturur.
+  const bm = bodyMat.clone();
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.6, 4, 12), bm);
+  body.position.set(0, 1.0, 1.25); g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 12), skinMat);
+  head.position.set(0, 1.65, 1.25); g.add(head);
+  const chair = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.1, 0.8), legMat);
+  chair.position.set(0, 0.5, 1.25); g.add(chair);
+
+  g.traverse((o) => { if (o.isMesh) { o.userData.id = agent.id; pickables.push(o); } });
+  scene.add(g);
+  desks.set(agent.id, { group: g, screenMat, body });
+}
+
+/* ---------- Etiketler ---------- */
+const labelEls = new Map();
+function buildLabels() {
+  const root = $('labels');
+  root.replaceChildren();
+  labelEls.clear();
+  for (const a of agents) {
+    const el = h('div', 'label');
+    const title = h('span', 'title', a.unvan);
+    const task = h('div', 'task');
+    el.append(title, task);
+    el.addEventListener('click', () => openSide(a.id));
+    root.appendChild(el);
+    labelEls.set(a.id, { el, task });
+  }
+}
+
+function applyState() {
+  for (const a of agents) {
+    const s = agentState(a.id);
+    const l = labelEls.get(a.id);
+    if (!l) continue;
+    l.el.className = `label ${s.status}${selected === a.id ? ' selected' : ''}`;
+    l.task.textContent = s.status === 'idle' ? '' : s.task || '';
+  }
+  renderBoard();
+  if (selected) renderSide();
+}
+
+const tmp = new THREE.Vector3();
+function placeLabels() {
+  const w = innerWidth, hgt = innerHeight;
+  for (const [id, d] of desks) {
+    const l = labelEls.get(id);
+    if (!l) continue;
+    tmp.copy(d.group.position); tmp.y = 2.05;
+    tmp.project(camera);
+    const behind = tmp.z > 1;
+    l.el.style.display = behind ? 'none' : '';
+    l.el.style.left = `${(tmp.x * 0.5 + 0.5) * w}px`;
+    l.el.style.top = `${(-tmp.y * 0.5 + 0.5) * hgt}px`;
+  }
+}
+
+/* ---------- Proje panosu ---------- */
+function renderBoard() {
+  const board = $('board');
+  board.replaceChildren();
+  for (const [key, title] of COLUMNS) {
+    const items = tasks.filter((t) => (t.durum || 'todo') === key);
+    const col = h('section', 'col'); col.dataset.k = key;
+    const head = h('h3'); head.append(h('span', '', title), h('span', '', String(items.length)));
+    const cards = h('div', 'cards');
+    if (!items.length) cards.appendChild(h('div', 'empty', '—'));
+    for (const t of items) {
+      const c = h('div', 'card', `${t.id ?? ''} ${t.baslik ?? ''}`.trim());
+      const sub = [t.proje, t.branch].filter(Boolean).join(' · ');
+      if (sub) c.appendChild(h('small', '', sub));
+      cards.appendChild(c);
+    }
+    col.append(head, cards);
+    board.appendChild(col);
+  }
+}
+
+/* ---------- Yan panel ---------- */
+function openSide(id) { selected = id; $('side').classList.add('open'); applyState(); }
+function closeSide() { selected = null; $('side').classList.remove('open'); applyState(); }
+
+function renderSide() {
+  const a = agents.find((x) => x.id === selected);
+  const side = $('side');
+  if (!a) return;
+  const s = agentState(a.id);
+  const close = h('button', '', '×'); close.id = 'close'; close.setAttribute('aria-label', 'Kapat');
+  close.addEventListener('click', closeSide);
+
+  const info = h('dl');
+  const row = (k, v) => { info.append(h('dt', '', k), h('dd', '', v || '—')); };
+  row('Model', a.model);
+  row('Proje', s.project);
+  row('Branch', s.branch);
+  row('Açık görev', s.status === 'working' || s.status === 'blocked' ? s.task : '');
+  const mine = tasks.filter((t) => t.atanan === a.id && t.durum !== 'done');
+  for (const t of mine) row('Story', `${t.id ?? ''} ${t.baslik ?? ''}`.trim());
+
+  const pill = h('span', `pill ${s.status}`, STATUS_TR[s.status] ?? s.status);
+  const hist = h('ol');
+  const items = (s.history ?? []).slice(0, 10);
+  if (!items.length) hist.replaceChildren(h('li', '', 'Henüz iş yok'));
+  for (const e of items) {
+    const li = h('li', '', e.task || STATUS_TR[e.status] || e.status);
+    li.appendChild(h('small', '', `${STATUS_TR[e.status] ?? e.status} · ${new Date(e.at).toLocaleString('tr-TR')}`));
+    hist.appendChild(li);
+  }
+  side.replaceChildren(close, h('h2', '', a.unvan), h('div', 'role', a.rol), pill, h('h4', '', 'Durum'), info, h('h4', '', 'Son 10 iş'), hist);
+}
+
+/* ---------- Tıklama (masa seçimi) ---------- */
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let downAt = null;
+renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return; // sürükleme = kamera
+  ptr.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const hit = ray.intersectObjects(pickables, false)[0];
+  if (hit) openSide(hit.object.userData.id); else closeSide();
+});
+addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSide(); });
+
+/* ---------- Döngü ---------- */
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ORANGE = new THREE.Color(0xff9f1a), RED = new THREE.Color(0xff5d5d), GREEN = new THREE.Color(0x3ecf8e), BLACK = new THREE.Color(0x000000);
+function tick(t) {
+  const pulse = reduce ? 1 : 0.55 + 0.45 * Math.sin(t / 250);
+  for (const [id, d] of desks) {
+    const st = agentState(id).status;
+    d.screenMat.emissive.copy(st === 'working' ? ORANGE : st === 'blocked' ? RED : st === 'done' ? GREEN : BLACK);
+    d.screenMat.emissiveIntensity = st === 'working' ? pulse : st === 'idle' ? 0 : 0.8;
+    d.body.position.y = 1 + (st === 'working' && !reduce ? Math.sin(t / 150) * 0.02 : 0);
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  placeLabels();
+  requestAnimationFrame(tick);
+}
+
+/* ---------- SSE ---------- */
+function setSnapshot(snap) {
+  state = snap.state ?? { agents: {} };
+  tasks = snap.tasks ?? [];
+  if (JSON.stringify(snap.agents.map((a) => a.id)) !== JSON.stringify(agents.map((a) => a.id))) {
+    agents = snap.agents;
+    agents.forEach(buildDesk);
+    buildLabels();
+  }
+  applyState();
+}
+const conn = $('conn');
+const es = new EventSource('/events');
+es.addEventListener('snapshot', (e) => { conn.textContent = 'canlı'; conn.className = 'on'; setSnapshot(JSON.parse(e.data)); });
+es.onerror = () => { conn.textContent = 'bağlantı koptu, yeniden deneniyor…'; conn.className = ''; };
+
+requestAnimationFrame(tick);
+window.__ofis = { openSide, get agents() { return agents; } }; // test/hata ayıklama
+</script>
+</body>
+</html>

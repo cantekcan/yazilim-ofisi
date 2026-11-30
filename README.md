@@ -8,7 +8,7 @@ Gereksinim: Node 20+.
 
 ```bash
 cp .env.example .env        # sonra GROQ_API_KEY değerini .env içine yazın
-npm run setup               # mcp-server bağımlılıklarını kurar
+npm run setup               # mcp-server ve panel bağımlılıklarını kurar
 npm test                    # birim testleri
 ```
 
@@ -20,6 +20,14 @@ claude mcp add yazilim-ofisi --scope project -- node mcp-server/src/index.js
 
 `.env` dosyası kök dizinden okunur; anahtar `.mcp.json`'a yazılmaz.
 
+## 3B Panel
+
+```bash
+npm run panel               # http://127.0.0.1:3333
+```
+
+9 masalı 3B ofis. `data/office_state.json` değişince SSE ile canlı güncellenir: çalışan ajanın etiketi turuncu yanıp söner ve altında yaptığı iş yazar. Masaya tıklayınca yan panelde son 10 iş, açık görev, proje ve branch görünür. Üstteki pano `data/tasks.json` dosyasını gösterir (Yapılacak / Yapılıyor / Review / Bitti). Sunucu yalnızca `127.0.0.1`'e bağlanır (`HOST` ve `PORT` ile değiştirilebilir).
+
 ## Dizin yapısı
 
 | Yol | İçerik |
@@ -27,6 +35,8 @@ claude mcp add yazilim-ofisi --scope project -- node mcp-server/src/index.js
 | `CLAUDE.md` | Ofisin kuralları ve iş akışı |
 | `mcp-server/` | MCP sunucusu (Groq araçları, ofis durumu) |
 | `data/agents.json` | 9 ajan: rol, model, sistem promptu |
+| `data/tasks.json` | Story'ler ve durumları (`todo`/`doing`/`review`/`done`) |
+| `panel/` | 3B panel (Node + Three.js) |
 | `data/office_state.json` | Canlı durum (çalışma anında oluşur, git'e girmez) |
 | `projects/` | Ofisin geliştirdiği projeler |
 | `.claude/commands/` | Slash komutları (Aşama 3) |

@@ -4,9 +4,12 @@
   "private": true,
   "description": "Yazılım Ofisi: yapay zekâ ajanlarıyla sanal yazılım şirketi",
   "scripts": {
-    "setup": "npm --prefix mcp-server install",
+    "setup": "npm --prefix mcp-server install && npm --prefix panel install",
     "mcp": "node mcp-server/src/index.js",
-    "test": "npm --prefix mcp-server test"
+    "panel": "node panel/server.js",
+    "test": "npm --prefix mcp-server test && npm --prefix panel test"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }
