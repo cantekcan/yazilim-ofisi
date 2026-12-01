@@ -40,6 +40,7 @@ Bir işe başlarken `set_agent_status(..., "working", "<yapılan iş>")`, bitiri
 - Story başına branch: `story/<id>-<kısa-ad>`. DevOps ve doküman işleri ayrı branch'te (`chore/devops`, `docs/readme`).
 - Görev panosu `data/tasks.json`'dur; **elle düzenlenmez**, `node scripts/tasks.mjs add|set|list` kullanılır. Durumlar: `todo`, `doing`, `review`, `done`.
 - Panel: `npm run panel` → http://127.0.0.1:3333
+- Panelden **Genel Yönetici ile sohbet**: mesajlar `claude -p` ile bu kurallar altında işlenir. Sohbet oturumunda `git push`, silme ve deploy yoktur (bkz. `config/yonetici-settings.json`); onay gereken adımlarda dur ve kullanıcıdan sohbetten onay iste.
 
 ## İş akışı (`/yeni-is <talep>`)
 

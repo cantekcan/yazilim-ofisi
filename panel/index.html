@@ -44,6 +44,29 @@
   .pill.working { background:var(--acc); color:#1a1200; } .pill.blocked { background:var(--bad); } .pill.done { background:var(--ok); color:#06150d; }
   #conn { position:fixed; left:10px; bottom:10px; z-index:6; font-size:12px; color:var(--mut); }
   #conn::before { content:'●'; margin-right:5px; color:var(--bad); } #conn.on::before { color:var(--ok); }
+
+  #chat { position:fixed; left:10px; bottom:34px; width:400px; max-width:calc(100vw - 20px); z-index:8; background:var(--panel); border:1px solid var(--line); border-radius:10px; display:flex; flex-direction:column; box-shadow:0 8px 30px #0008; }
+  #chat.min .chat-body { display:none; }
+  #chat header { display:flex; align-items:center; gap:8px; padding:8px 12px; cursor:pointer; user-select:none; font-weight:600; }
+  #chat header .dot { width:9px; height:9px; border-radius:50%; background:var(--mut); }
+  #chat.busy header .dot { background:var(--acc); animation:blink 1s infinite; }
+  #chat header .sp { flex:1; }
+  #chat header button { background:none; border:1px solid var(--line); color:var(--mut); border-radius:6px; font-size:11px; padding:2px 7px; cursor:pointer; }
+  #chat header button:hover { color:var(--fg); }
+  .chat-body { display:flex; flex-direction:column; border-top:1px solid var(--line); }
+  #msgs { height:min(42vh,340px); overflow:auto; padding:10px 12px; display:flex; flex-direction:column; gap:8px; }
+  .m { max-width:92%; padding:7px 10px; border-radius:8px; white-space:pre-wrap; word-break:break-word; font-size:13px; }
+  .m.user { align-self:flex-end; background:#34508f; }
+  .m.assistant { align-self:flex-start; background:#232a3f; }
+  .m.tool { align-self:flex-start; background:none; color:var(--mut); font:11px ui-monospace,Consolas,monospace; padding:0 4px; }
+  .m.error { align-self:stretch; background:#4a1f26; color:#ffb4b4; }
+  .m.hint { align-self:center; color:var(--mut); background:none; text-align:center; }
+  #chatform { display:flex; gap:6px; padding:8px; border-top:1px solid var(--line); }
+  #chatform textarea { flex:1; resize:none; height:42px; background:#12151c; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px; font:inherit; }
+  #chatform button { background:var(--acc); color:#1a1200; border:0; border-radius:8px; padding:0 14px; font-weight:600; cursor:pointer; }
+  #chatform button.stop { background:var(--bad); color:#fff; }
+  #chatform button:disabled { opacity:.5; cursor:default; }
+  @media (max-width:700px) { #chat { bottom:30px; } }
   @media (max-width:700px) { #board { grid-template-columns:repeat(2,1fr); } .col { max-height:90px; } }
 </style>
 <script type="importmap">
@@ -55,6 +78,13 @@
 <div id="labels"></div>
 <div id="board"></div>
 <aside id="side" aria-label="Ajan ayrıntıları"></aside>
+<section id="chat" class="min" aria-label="Genel Yönetici sohbeti">
+  <header id="chathead"><span class="dot"></span><span>Genel Yönetici ile konuş</span><span class="sp"></span><button id="chatreset" title="Sohbeti ve oturumu sıfırla">Yeni sohbet</button></header>
+  <div class="chat-body">
+    <div id="msgs" role="log" aria-live="polite"></div>
+    <form id="chatform"><textarea id="chatinput" placeholder="Göreviniz veya sorunuz… (Enter: gönder, Shift+Enter: yeni satır)" maxlength="8000"></textarea><button id="chatsend" type="submit">Gönder</button></form>
+  </div>
+</section>
 <div id="conn">bağlanıyor…</div>
 
 <script type="module">
@@ -288,9 +318,61 @@ function setSnapshot(snap) {
   }
   applyState();
 }
+
+/* ---------- Genel Yönetici sohbeti ---------- */
+const chatEl = $('chat'), msgs = $('msgs'), input = $('chatinput'), sendBtn = $('chatsend');
+let chatBusy = false;
+const KIND_LABEL = { user: '', assistant: '', tool: '⚙ ', error: '⚠ ' };
+
+function addMsg(item) {
+  const d = h('div', `m ${item.kind}`, (KIND_LABEL[item.kind] ?? '') + item.text);
+  msgs.appendChild(d);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+function showHint() {
+  if (!msgs.children.length) msgs.appendChild(h('div', 'm hint', 'Göreviniz veya sorunuz için yazın. Örn: "Basit bir not defteri uygulaması yapalım" ya da "durum nedir?"'));
+}
+function setBusy(b) {
+  chatBusy = b;
+  chatEl.classList.toggle('busy', b);
+  sendBtn.textContent = b ? 'Durdur' : 'Gönder';
+  sendBtn.className = b ? 'stop' : '';
+  sendBtn.type = b ? 'button' : 'submit';
+}
+async function chatPost(path, body) {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Hata ${r.status}`);
+}
+function chatEvent(ev) {
+  if (ev.type === 'log') {
+    msgs.replaceChildren();
+    ev.items.forEach(addMsg);
+    setBusy(ev.busy);
+    showHint();
+  } else if (ev.type === 'item') {
+    msgs.querySelector('.hint')?.remove();
+    addMsg(ev.item);
+  } else if (ev.type === 'busy') setBusy(ev.busy);
+  else if (ev.type === 'reset') { msgs.replaceChildren(); showHint(); }
+}
+async function submitChat() {
+  const text = input.value.trim();
+  if (!text) return;
+  try { await chatPost('/api/chat', { text }); input.value = ''; }
+  catch (e) { addMsg({ kind: 'error', text: e.message }); }
+}
+$('chatform').addEventListener('submit', (e) => { e.preventDefault(); submitChat(); });
+sendBtn.addEventListener('click', () => { if (chatBusy) chatPost('/api/chat/stop').catch(() => {}); });
+input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!chatBusy) submitChat(); } });
+$('chathead').addEventListener('click', (e) => { if (e.target.id !== 'chatreset') chatEl.classList.toggle('min'); });
+$('chatreset').addEventListener('click', () => {
+  if (confirm('Sohbet geçmişi ve yöneticinin oturumu sıfırlansın mı?')) chatPost('/api/chat/reset').catch((e) => addMsg({ kind: 'error', text: e.message }));
+});
+
 const conn = $('conn');
 const es = new EventSource('/events');
 es.addEventListener('snapshot', (e) => { conn.textContent = 'canlı'; conn.className = 'on'; setSnapshot(JSON.parse(e.data)); });
+es.addEventListener('chat', (e) => chatEvent(JSON.parse(e.data)));
 es.onerror = () => { conn.textContent = 'bağlantı koptu, yeniden deneniyor…'; conn.className = ''; };
 
 requestAnimationFrame(tick);

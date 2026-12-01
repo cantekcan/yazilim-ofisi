@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": ["Bash", "Read", "Edit", "Write", "Glob", "Grep", "mcp__yazilim-ofisi"],
+    "deny": [
+      "Bash(git push:*)", "Bash(git push *)",
+      "Bash(git remote:*)", "Bash(git reset --hard:*)", "Bash(git clean:*)",
+      "Bash(docker push:*)", "Bash(docker login:*)",
+      "Bash(rm:*)", "Bash(rmdir:*)", "Bash(del:*)", "Bash(erase:*)", "Bash(Remove-Item:*)",
+      "Bash(curl:*)", "Bash(wget:*)", "Bash(Invoke-WebRequest:*)", "Bash(gh:*)",
+      "Read(./.env)", "Read(./.env.*)", "Read(**/.env)", "Edit(./.env)", "Write(./.env)"
+    ]
+  }
+}

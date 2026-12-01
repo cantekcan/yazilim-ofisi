@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createChat } from './chat.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = process.env.OFIS_ROOT ? path.resolve(process.env.OFIS_ROOT) : path.resolve(HERE, '..');
@@ -23,7 +24,7 @@ const MOUNTS = [
   ['/vendor/three/', path.join(HERE, 'node_modules', 'three')],
   ['/', HERE],
 ];
-const BLOCKED = new Set(['server.js', 'package.json', 'package-lock.json', 'test']);
+const BLOCKED = new Set(['server.js', 'chat.js', 'package.json', 'package-lock.json', 'test']);
 
 async function readJson(file, fallback) {
   try {
@@ -63,6 +64,40 @@ function safeFile(urlPath) {
 }
 
 const clients = new Set();
+
+async function managerStatus(status, task) {
+  try {
+    const m = await import('../mcp-server/src/state.js');
+    if (status === 'idle') {
+      const cur = (await m.readState()).agents?.['genel-yonetici'];
+      // Yönetici kendi görevini yazdıysa (ya da bitti/engelli bıraktıysa) üzerine yazma.
+      if (!(cur && cur.status === 'working' && String(cur.task).startsWith('Sohbet: '))) return;
+    }
+    await m.setAgentStatus({ agent: 'genel-yonetici', status, task });
+  } catch {
+    /* durum güncellenemese de sohbet çalışmaya devam eder */
+  }
+}
+
+function readBody(req, limit = 32768) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const parts = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) {
+        reject(Object.assign(new Error('İstek çok büyük.'), { status: 413 }));
+        req.destroy();
+      } else parts.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(parts).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': TYPES['.json'] }).end(JSON.stringify(obj));
+}
 async function broadcast() {
   if (!clients.size) return;
   const payload = `event: snapshot\ndata: ${JSON.stringify(await snapshot())}\n\n`;
@@ -70,10 +105,53 @@ async function broadcast() {
 }
 
 export function createServer() {
+  const chat = createChat({
+    root: ROOT,
+    setStatus: managerStatus,
+    onEvent: (ev) => {
+      const payload = `event: chat\ndata: ${JSON.stringify(ev)}\n\n`;
+      for (const res of clients) res.write(payload);
+    },
+  });
+  const chatReady = chat.load();
+
+  // DNS rebinding ve başka sitelerden gelen istekleri engelle: yalnızca kendi adresimiz.
+  const extraHosts = (process.env.ALLOWED_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+  const hostOk = (req) => {
+    const h = String(req.headers.host || '').toLowerCase();
+    const port = server.address()?.port ?? PORT;
+    return [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`, ...extraHosts].includes(h);
+  };
+
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
+    if (!hostOk(req)) {
+      res.writeHead(403).end('Geçersiz Host');
+      return;
+    }
+    if (req.method === 'POST' && url.pathname.startsWith('/api/chat')) {
+      // CSRF: Origin zorunlu ve bizim adresimiz olmalı; JSON dışı içerik tipi reddedilir.
+      if (req.headers.origin !== `http://${req.headers.host}`) return sendJson(res, 403, { error: 'Geçersiz Origin' });
+      if (!String(req.headers['content-type'] || '').startsWith('application/json')) return sendJson(res, 415, { error: 'JSON bekleniyor' });
+      try {
+        await chatReady;
+        if (url.pathname === '/api/chat') {
+          const body = JSON.parse((await readBody(req)) || '{}');
+          chat.send(body.text);
+          return sendJson(res, 202, { ok: true });
+        }
+        if (url.pathname === '/api/chat/stop') return sendJson(res, 200, { stopped: chat.stop() });
+        if (url.pathname === '/api/chat/reset') {
+          await chat.reset();
+          return sendJson(res, 200, { ok: true });
+        }
+        return sendJson(res, 404, { error: 'Bulunamadı' });
+      } catch (err) {
+        return sendJson(res, err.status || (err instanceof SyntaxError ? 400 : 500), { error: err.status || err instanceof SyntaxError ? err.message : 'Sunucu hatası' });
+      }
+    }
     if (req.method !== 'GET') {
       res.writeHead(405).end();
       return;
@@ -85,6 +163,8 @@ export function createServer() {
         'X-Accel-Buffering': 'no',
       });
       res.write(`retry: 2000\nevent: snapshot\ndata: ${JSON.stringify(await snapshot())}\n\n`);
+      await chatReady;
+      res.write(`event: chat\ndata: ${JSON.stringify({ type: 'log', ...chat.state() })}\n\n`);
       clients.add(res);
       req.on('close', () => clients.delete(res));
       return;
