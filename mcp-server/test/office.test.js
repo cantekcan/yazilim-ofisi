@@ -55,7 +55,8 @@ test('list_projects projects/ altını listeler', async () => {
 test('resolveInside kök dışı, .env ve node_modules yollarını reddeder', async () => {
   assert.ok((await resolveInside('ornek.js')).endsWith('ornek.js'));
   await assert.rejects(resolveInside('../../etc/passwd'), /bulunamadı|içindeki/);
-  await assert.rejects(resolveInside('/etc/passwd'), /içindeki/);
+  // Windows'ta bu yol C:\\etc\\passwd olur ve bulunamaz; her iki durumda da reddedilmesi yeterli.
+  await assert.rejects(resolveInside('/etc/passwd'), /bulunamadı|içindeki/);
   await assert.rejects(resolveInside('.env'), /gönderilemez/);
   await assert.rejects(resolveInside('node_modules/x.js'), /gönderilemez/);
 });

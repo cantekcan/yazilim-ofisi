@@ -66,10 +66,12 @@ test('dakika başına istek sınırı aşılınca bekler', async () => {
 });
 
 test('429 üst üste gelirse sınırlı denemeden sonra hata verir', async () => {
+  let t = 0; // sahte saat: sleep saati ilerletir, gerçek zaman beklenmez
   const groq = createGroq({
     config: cfg, maxRetries: 2,
+    now: () => t,
     fetchFn: async () => resp(429, {}, { 'retry-after': '1' }),
-    sleep: async () => {},
+    sleep: async (ms) => { t += ms; },
   });
   await assert.rejects(groq.chat({ system: 's', user: 'u' }), /429/);
 });
